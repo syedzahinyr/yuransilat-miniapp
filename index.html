@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mini App Jurulatih Silat</title>
+
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+<style>
+:root{
+  --bg:#f6f7fb;
+  --card:#ffffff;
+  --primary:#2563eb;
+  --paid:#16a34a;
+  --unpaid:#dc2626;
+  --pause:#9ca3af;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;
+  background:var(--bg);
+  color:#111827;
+}
+.header{
+  padding:16px;
+  background:var(--primary);
+  color:#fff;
+  font-weight:600;
+}
+.container{
+  padding:14px;
+}
+.card{
+  background:var(--card);
+  border-radius:14px;
+  padding:14px;
+  margin-bottom:14px;
+  box-shadow:0 10px 25px rgba(0,0,0,.08);
+}
+select,input,button{
+  width:100%;
+  padding:12px;
+  border-radius:10px;
+  border:1px solid #e5e7eb;
+  font-size:16px;
+}
+button{
+  background:var(--primary);
+  color:#fff;
+  border:none;
+  margin-top:10px;
+}
+.grid{
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  gap:10px;
+  margin-top:10px;
+}
+.month{
+  padding:10px;
+  border-radius:10px;
+  text-align:center;
+  font-size:14px;
+  color:#fff;
+}
+.paid{background:var(--paid)}
+.unpaid{background:var(--unpaid)}
+.pause{background:var(--pause)}
+small{color:#6b7280}
+</style>
+</head>
+
+<body>
+
+<div class="header">
+  Mini App Silat
+</div>
+
+<div class="container">
+
+  <!-- PILIH PESILAT -->
+  <div class="card">
+    <b>Pilih Pesilat</b>
+    <select id="pesilatSelect"></select>
+  </div>
+
+  <!-- GRID YURAN -->
+  <div class="card">
+    <b>Status Yuran</b>
+    <div class="grid" id="yuranGrid"></div>
+    <small>🟢 Dibayar | 🔴 Belum | ⚪ Cuti / Pause</small>
+  </div>
+
+  <!-- BAYAR YURAN -->
+  <div class="card">
+    <b>Bayar Yuran</b>
+    <input type="number" id="amount" placeholder="Jumlah (contoh 90)">
+    <input type="file" id="resit">
+    <button onclick="bayar()">Hantar Bayaran</button>
+  </div>
+
+</div>
+
+<script>
+const API_URL = 'https://script.google.com/macros/s/AKfycbz_899w4eSrIauMAdHrjbfxe9NWL-CZwjqD7vMTuKWxTSHdkYpP2oU2P5zRpYmdSreY8g/exec';
+const tg = window.Telegram.WebApp;
+tg.expand();
+
+const user = tg.initDataUnsafe.user;
+const telegram_id = user.id;
+
+let currentPesilat = null;
+
+/* ================================
+   INIT
+================================ */
+document.addEventListener('DOMContentLoaded', async ()=>{
+  await loadPesilat();
+});
+
+/* ================================
+   LOAD PESILAT
+================================ */
+async function loadPesilat(){
+  const res = await post('listPesilat',{ telegram_id });
+  const sel = document.getElementById('pesilatSelect');
+  sel.innerHTML = '';
+
+  res.pesilat_ids.forEach(id=>{
+    const opt = document.createElement('option');
+    opt.value = id;
+    opt.textContent = id;
+    sel.appendChild(opt);
+  });
+
+  sel.onchange = ()=>{
+    currentPesilat = sel.value;
+    loadYuran();
+  };
+
+  if(res.pesilat_ids.length){
+    currentPesilat = res.pesilat_ids[0];
+    sel.value = currentPesilat;
+    loadYuran();
+  }
+}
+
+/* ================================
+   LOAD YURAN GRID
+================================ */
+async function loadYuran(){
+  const res = await post('getYuranGrid',{ pesilat_id: currentPesilat });
+  const grid = document.getElementById('yuranGrid');
+  grid.innerHTML = '';
+
+  res.grid.forEach(m=>{
+    const div = document.createElement('div');
+    div.className = 'month ' +
+      (m.status === 'DIBAYAR' ? 'paid' :
+       m.status === 'CUTI' ? 'pause' : 'unpaid');
+    div.innerHTML = `<b>${m.ym}</b><br>${m.status}`;
+    grid.appendChild(div);
+  });
+}
+
+/* ================================
+   BAYAR YURAN
+================================ */
+async function bayar(){
+  if(!currentPesilat) return alert('Pilih pesilat');
+
+  const amount = document.getElementById('amount').value;
+  if(amount <= 0) return alert('Masukkan jumlah');
+
+  // Untuk versi awal: resit URL dummy
+  const res = await post('payYuran',{
+    pesilat_id: currentPesilat,
+    telegram_id,
+    amount: Number(amount),
+    resit_url: 'UPLOAD_LATER'
+  });
+
+  alert('Bayaran diterima');
+  loadYuran();
+}
+
+/* ================================
+   POST HELPER
+================================ */
+async function post(action,data){
+  const res = await fetch(API_URL,{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({ action, ...data })
+  });
+  return res.json();
+}
+</script>
+
+</body>
+</html>
