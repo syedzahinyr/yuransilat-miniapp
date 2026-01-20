@@ -123,28 +123,30 @@ document.addEventListener('DOMContentLoaded', async ()=>{
 /* ================================
    LOAD PESILAT
 ================================ */
-async function loadPesilat(){
-  const res = await post('listPesilat',{ telegram_id });
-  const sel = document.getElementById('pesilatSelect');
-  sel.innerHTML = '';
-
-  res.pesilat_ids.forEach(id=>{
-    const opt = document.createElement('option');
-    opt.value = id;
-    opt.textContent = id;
-    sel.appendChild(opt);
+async function loadPesilat() {
+  const res = await fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'listPesilat',
+      telegram_id: telegram_id
+    })
   });
 
-  sel.onchange = ()=>{
-    currentPesilat = sel.value;
-    loadYuran();
-  };
+  const data = await res.json();
+  console.log('Pesilat response:', data);
 
-  if(res.pesilat_ids.length){
-    currentPesilat = res.pesilat_ids[0];
-    sel.value = currentPesilat;
-    loadYuran();
-  }
+  const sel = document.getElementById('pesilatSelect');
+  sel.innerHTML = '<option value="">-- Pilih Pesilat --</option>';
+
+  if (!data.pesilat || data.pesilat.length === 0) return;
+
+  data.pesilat.forEach(p => {
+    const opt = document.createElement('option');
+    opt.value = p.pesilat_id;
+    opt.textContent = p.nama;
+    sel.appendChild(opt);
+  });
 }
 
 /* ================================
