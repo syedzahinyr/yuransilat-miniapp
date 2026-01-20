@@ -69,6 +69,15 @@ button{
 .unpaid{background:var(--unpaid)}
 .pause{background:var(--pause)}
 small{color:#6b7280}
+.hr{height:1px;background:#e5e7eb;margin:10px 0;border:0}
+.badge{
+  display:inline-block;
+  padding:6px 10px;
+  border-radius:999px;
+  font-size:12px;
+  background:#eef2ff;
+  color:#1e3a8a;
+}
 </style>
 </head>
 
@@ -83,7 +92,10 @@ small{color:#6b7280}
   <!-- PILIH PESILAT -->
   <div class="card">
     <b>Pilih Pesilat</b>
-    <select id="pesilatSelect"></select>
+    <div style="margin:8px 0 10px 0">
+      <span class="badge" id="whoBadge">Memuatkan…</span>
+    </div>
+    <select id="pesilatSelect" onchange="onPesilatChange(this.value)"></select>
   </div>
 
   <!-- GRID YURAN -->
@@ -99,105 +111,167 @@ small{color:#6b7280}
     <input type="number" id="amount" placeholder="Jumlah (contoh 90)">
     <input type="file" id="resit">
     <button onclick="bayar()">Hantar Bayaran</button>
+    <hr class="hr">
+    <small>
+      Nota: Versi awal ini simpan resit sebagai <b>URL dummy</b> dahulu. Nanti kita upgrade upload resit ke Google Drive dan simpan link sebenar.
+    </small>
   </div>
 
 </div>
 
 <script>
+/** ================================
+ *  CONFIG
+==================================*/
 const API_URL = 'https://script.google.com/macros/s/AKfycbz_899w4eSrIauMAdHrjbfxe9NWL-CZwjqD7vMTuKWxTSHdkYpP2oU2P5zRpYmdSreY8g/exec';
-const tg = window.Telegram.WebApp;
+
+/** ================================
+ *  TELEGRAM INIT
+==================================*/
+const tg = window.Telegram?.WebApp;
+if (!tg) {
+  alert('Telegram WebApp tidak dikesan. Sila buka melalui Telegram.');
+}
 tg.expand();
 
-const user = tg.initDataUnsafe.user;
-const telegram_id = user.id;
+// SAFE: user mungkin undefined jika bukan dari Telegram
+const user = tg.initDataUnsafe?.user || {};
+const telegram_id = user.id ? String(user.id) : '';
+document.getElementById('whoBadge').textContent =
+  telegram_id ? `Telegram ID: ${telegram_id}` : 'Telegram ID tidak dijumpai';
 
+/** ================================
+ *  STATE
+==================================*/
 let currentPesilat = null;
 
-/* ================================
-   INIT
-================================ */
+/** ================================
+ *  INIT
+==================================*/
 document.addEventListener('DOMContentLoaded', async ()=>{
   await loadPesilat();
 });
 
-/* ================================
-   LOAD PESILAT
-================================ */
-async function loadPesilat() {
+/** ================================
+ *  API HELPER
+==================================*/
+async function post(action, data){
   const res = await fetch(API_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      action: 'listPesilat',
-      telegram_id: telegram_id
-    })
+    method:'POST',
+    headers:{ 'Content-Type':'application/json' },
+    body: JSON.stringify({ action, ...data })
   });
 
-  const data = await res.json();
+  // jika Apps Script return bukan JSON, kita boleh debug
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch(e) {
+    console.error('Response bukan JSON:', text);
+    throw new Error('Response bukan JSON. Semak API_URL / Deploy Apps Script.');
+  }
+}
+
+/** ================================
+ *  LOAD PESILAT
+==================================*/
+async function loadPesilat() {
+  // kalau tiada telegram_id, tak boleh filter akses
+  if (!telegram_id) {
+    alert('Telegram ID tidak dijumpai. Pastikan buka melalui Telegram Mini App.');
+    return;
+  }
+
+  const data = await post('listPesilat', { telegram_id });
+
   console.log('Pesilat response:', data);
 
   const sel = document.getElementById('pesilatSelect');
   sel.innerHTML = '<option value="">-- Pilih Pesilat --</option>';
 
-  if (!data.pesilat || data.pesilat.length === 0) return;
+  if (!data.pesilat || data.pesilat.length === 0) {
+    // tiada data — tunjukkan hint
+    document.getElementById('yuranGrid').innerHTML = '';
+    return;
+  }
 
   data.pesilat.forEach(p => {
     const opt = document.createElement('option');
     opt.value = p.pesilat_id;
-    opt.textContent = p.nama;
+    opt.textContent = p.nama || p.pesilat_id;
     sel.appendChild(opt);
   });
+
+  // Auto pilih pesilat pertama supaya terus nampak grid
+  sel.value = data.pesilat[0].pesilat_id;
+  onPesilatChange(sel.value);
 }
 
-/* ================================
-   LOAD YURAN GRID
-================================ */
+/** ================================
+ *  DROPDOWN CHANGE
+==================================*/
+function onPesilatChange(pesilatId){
+  currentPesilat = pesilatId || null;
+
+  if (!currentPesilat) {
+    document.getElementById('yuranGrid').innerHTML = '';
+    return;
+  }
+
+  loadYuran();
+}
+
+/** ================================
+ *  LOAD YURAN GRID
+==================================*/
 async function loadYuran(){
-  const res = await post('getYuranGrid',{ pesilat_id: currentPesilat });
+  if(!currentPesilat) return;
+
+  const res = await post('getYuranGrid', { pesilat_id: currentPesilat });
+
   const grid = document.getElementById('yuranGrid');
   grid.innerHTML = '';
+
+  if (!res.grid || res.grid.length === 0) {
+    grid.innerHTML = '<div style="grid-column:1/-1;color:#6b7280">Tiada rekod yuran.</div>';
+    return;
+  }
 
   res.grid.forEach(m=>{
     const div = document.createElement('div');
     div.className = 'month ' +
       (m.status === 'DIBAYAR' ? 'paid' :
-       m.status === 'CUTI' ? 'pause' : 'unpaid');
+       (m.status === 'CUTI' || m.status === 'PAUSE') ? 'pause' : 'unpaid');
+
     div.innerHTML = `<b>${m.ym}</b><br>${m.status}`;
     grid.appendChild(div);
   });
 }
 
-/* ================================
-   BAYAR YURAN
-================================ */
+/** ================================
+ *  BAYAR YURAN
+==================================*/
 async function bayar(){
-  if(!currentPesilat) return alert('Pilih pesilat');
+  if(!currentPesilat) return alert('Pilih pesilat dahulu.');
 
-  const amount = document.getElementById('amount').value;
-  if(amount <= 0) return alert('Masukkan jumlah');
+  const amount = Number(document.getElementById('amount').value || 0);
+  if(amount <= 0) return alert('Masukkan jumlah yang betul.');
 
-  // Untuk versi awal: resit URL dummy
-  const res = await post('payYuran',{
+  // Versi awal: resit URL dummy
+  const res = await post('payYuran', {
     pesilat_id: currentPesilat,
     telegram_id,
-    amount: Number(amount),
+    amount,
     resit_url: 'UPLOAD_LATER'
   });
 
-  alert('Bayaran diterima');
-  loadYuran();
-}
+  console.log('payYuran response:', res);
 
-/* ================================
-   POST HELPER
-================================ */
-async function post(action,data){
-  const res = await fetch(API_URL,{
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({ action, ...data })
-  });
-  return res.json();
+  if (res.error) return alert(res.error);
+
+  alert('Bayaran diterima ✅');
+  document.getElementById('amount').value = '';
+  loadYuran();
 }
 </script>
 
